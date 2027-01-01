@@ -1,7 +1,9 @@
 ﻿using FluentScheduler;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -16,6 +18,8 @@ using RaccoonBlog.Web.Helpers;
 using RaccoonBlog.Web.Helpers.Binders;
 using RaccoonBlog.Web.Infrastructure.Configuration;
 using RaccoonBlog.Web.Infrastructure.DataProtection;
+using RaccoonBlog.Web.Infrastructure.Mcp;
+using RaccoonBlog.Web.Infrastructure.OAuth;
 using RaccoonBlog.Web.Services;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Conventions;
@@ -174,7 +178,7 @@ builder.Services.AddScoped<RaccoonBlog.Web.Models.BlogConfig>(ctx =>
 });
 
 // Configure Authentication (cookie auth for the blog admin)
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+var authentication = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
         options.Cookie.Path = "/blog";
@@ -182,7 +186,15 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.LoginPath = "/admin/login";
         options.AccessDeniedPath = "/admin/login";
         options.LogoutPath = "/admin/login/logout";
-    });
+    })
+    .AddScheme<AuthenticationSchemeOptions, McpTokenHandler>(McpTokenHandler.SchemeName, _ => { });
+
+if (GoogleLogin.IsConfigured(builder.Configuration))
+    authentication.AddGoogle(options => GoogleLogin.Configure(options, builder.Configuration));
+
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options => options.Stateless = true)
+    .WithTools<BlogTools>();
 
 // Configure AutoMapper using modern DI pattern for AutoMapper 15.x
 // This automatically registers IMapper in DI and scans for profiles
@@ -236,7 +248,12 @@ app.Use(async (context, next) =>
 {
     var path = context.Request.Path.Value ?? string.Empty;
 
-    if (!path.StartsWith("/blog", StringComparison.OrdinalIgnoreCase))
+    // OAuth clients look for the metadata at the root of the host, and not all of them follow redirects
+    if (path.StartsWith("/.well-known/oauth-", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Request.Path = "/blog" + path;
+    }
+    else if (!path.StartsWith("/blog", StringComparison.OrdinalIgnoreCase))
     {
         var encoded = context.Request.Path.ToUriComponent();
         var newPath = "/blog" + (encoded.EndsWith("/") ? encoded : encoded + "/");
@@ -260,11 +277,29 @@ app.UseOutputCache();
 // Add session middleware (must be before authentication and authorization)
 app.UseSession();
 
+// Google compares the callback URL with the registered one, and the application sees http because TLS ends at the proxy
+app.Use((context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments(GoogleLogin.CallbackPath) || context.Request.Path.StartsWithSegments("/admin/login/google"))
+        context.Request.Scheme = new Uri(OAuthUrls.Issuer).Scheme;
+    return next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.Use(async (context, next) =>
 {
+    // the MCP tools save their own changes. A failed tool call is also a 200, and must not save a partial edit
+    if (context.Request.Path.StartsWithSegments("/mcp"))
+    {
+        // MCP clients need the plain status code, for example 405 for GET, and not a redirect to the error page
+        if (context.Features.Get<IStatusCodePagesFeature>() is { } statusCodePages)
+            statusCodePages.Enabled = false;
+        await next();
+        return;
+    }
+
     var session = context.RequestServices.GetRequiredService<IDocumentSession>();
 
     await next();
@@ -288,6 +323,10 @@ app.MapControllerRoute(
     pattern: "{controller=Posts}/{action=Index}/{id?}");
 
 app.UseMetaWeblog("/Services/MetaWeblogAPI.ashx");
+
+app.MapMcp("/mcp").RequireAuthorization(policy => policy
+    .AddAuthenticationSchemes(McpTokenHandler.SchemeName)
+    .RequireAuthenticatedUser());
     
 app.Run();
 
@@ -310,6 +349,18 @@ static void ConfigureRefreshAndGenAiTasks(IDocumentStore store, Microsoft.Extens
     catch (Exception e)
     {
         log.Error(e, "Failed to configure refresh.");
+    }
+
+    // Enable document expiration (removes old OAuth tickets, unused OAuth clients and image upload links)
+    try
+    {
+        store.Maintenance.Send(new Raven.Client.Documents.Operations.Expiration.ConfigureExpirationOperation(
+            new Raven.Client.Documents.Operations.Expiration.ExpirationConfiguration { Disabled = false, DeleteFrequencyInSec = 3600 }));
+        log.Info("Document expiration enabled.");
+    }
+    catch (Exception e)
+    {
+        log.Error(e, "Failed to configure expiration.");
     }
 
     var enableBackgroundTasks = true;

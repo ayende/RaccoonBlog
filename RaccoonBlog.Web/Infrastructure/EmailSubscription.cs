@@ -147,6 +147,7 @@ namespace RaccoonBlog.Web.Infrastructure
                 "NewComment" => LoadTemplate("NewComment.html"),
                 "SpamDigest" => LoadTemplate("SpamDigest.html"),
                 "SocialPostingFailure" => LoadTemplate("SocialPostingFailure.html"),
+                "PostScheduled" => LoadTemplate("PostScheduled.html"),
                 _ => "{{ subject }}"
             };
 
@@ -163,6 +164,7 @@ namespace RaccoonBlog.Web.Infrastructure
                 cmd.PostTitle,
                 cmd.PostId,
                 cmd.PostSlug,
+                cmd.PostUrl,
                 comment_id = cmd.CommentId,
                 comment_created_at = FormatTimestamp(cmd.CreatedAt),
                 post_publish_at = FormatTimestamp(cmd.PostPublishAt),

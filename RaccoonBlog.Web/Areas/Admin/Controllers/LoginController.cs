@@ -1,9 +1,14 @@
+using System;
 using System.Threading.Tasks;
 using HibernatingRhinos.Loci.Common.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using RaccoonBlog.Web.Controllers;
 using RaccoonBlog.Web.Helpers;
 using RaccoonBlog.Web.Infrastructure.Common;
+using RaccoonBlog.Web.Infrastructure.OAuth;
 using RaccoonBlog.Web.ViewModels;
 using Raven.Client.Documents;
 using Raven.Client.Documents.Session;
@@ -14,14 +19,17 @@ namespace RaccoonBlog.Web.Areas.Admin.Controllers
     public partial class LoginController : RaccoonController
 	{
 		private readonly SignInHelper _signInHelper;
+		private readonly IConfiguration _configuration;
 
         public LoginController(
                 SignInHelper signInHelper,
+                IConfiguration configuration,
                 IDocumentStore documentStore,
                 IDocumentSession ravenSession)
                 : base(documentStore, ravenSession)
         {
             _signInHelper = signInHelper;
+            _configuration = configuration;
         }
 
         [HttpGet]
@@ -33,6 +41,24 @@ namespace RaccoonBlog.Web.Areas.Admin.Controllers
 			}
 
 			return View(new LogOnModel { ReturnUrl = returnUrl });
+		}
+
+		[HttpGet]
+		public virtual IActionResult Google(string returnUrl)
+		{
+			if (GoogleLogin.IsConfigured(_configuration) == false)
+				return NotFound("Google sign-in is not configured.");
+
+			// the callback and its cookie work only on the host that is registered with Google
+			if (Request.Host.Host != new Uri(OAuthUrls.Issuer).Host)
+				return Redirect(OAuthUrls.Issuer + "/admin/login/google" + Request.QueryString);
+
+			var properties = new AuthenticationProperties
+			{
+				RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Index", "Posts", new { area = "" }),
+				IsPersistent = true
+			};
+			return Challenge(properties, GoogleDefaults.AuthenticationScheme);
 		}
 
 		[HttpPost]

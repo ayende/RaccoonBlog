@@ -1,5 +1,7 @@
 ﻿@using HibernatingRhinos.Loci.Common.Models
+@using RaccoonBlog.Web.Infrastructure.OAuth
 @model LogOnModel
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     Layout = null;
 }
@@ -42,6 +44,14 @@
                 </label>
             </div>
             <button type="submit" class="btn btn-primary btn-block">Submit</button>
+        }
+        @if (GoogleLogin.IsConfigured(Configuration))
+        {
+            if (Context.Request.Query.ContainsKey("googleFailed"))
+            {
+                <p class="text-danger">Google sign-in failed, or there is no enabled blog user with that email.</p>
+            }
+            <a class="btn btn-default btn-block" href="@Url.Action("Google", new { returnUrl = Model.ReturnUrl })">Sign in with Google</a>
         }
     </div>
     

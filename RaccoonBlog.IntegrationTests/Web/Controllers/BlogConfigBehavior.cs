@@ -78,7 +78,7 @@ namespace RaccoonBlog.IntegrationTests.Web.Controllers
                 var documentStore = services.GetRequiredService<IDocumentStore>();
                 var session = services.GetRequiredService<IDocumentSession>();
                 
-                var controller = new LoginController(signInHelper, documentStore, session);
+                var controller = new LoginController(signInHelper, services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), documentStore, session);
                 InitializeController(controller, services);
                 
                 controller.RouteData.Values.Add("controller", "notthewelcomecontroller");
@@ -103,7 +103,7 @@ namespace RaccoonBlog.IntegrationTests.Web.Controllers
                 var documentStore = services.GetRequiredService<IDocumentStore>();
                 var session = services.GetRequiredService<IDocumentSession>();
                 
-                var controller = new LoginController(signInHelper, documentStore, session);
+                var controller = new LoginController(signInHelper, services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(), documentStore, session);
                 InitializeController(controller, services);
                 
                 controller.RouteData.Values.Add("controller", "welcome");

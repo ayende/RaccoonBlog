@@ -1,0 +1,27 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect to the blog</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 30rem; margin: 10vh auto; padding: 0 1rem; line-height: 1.5; }
+        button { font: inherit; padding: .5rem 1.5rem; margin-right: .5rem; }
+    </style>
+</head>
+<body>
+    <h1>Connect @ViewBag.ClientName?</h1>
+    <p>You are signed in as <strong>@User.Identity.Name</strong>.</p>
+    <p>After you approve, you go to <strong>@ViewBag.RedirectHost</strong>. Approve only if you started this connection there.</p>
+    <p>The client can schedule posts, read and edit scheduled posts, and upload images. It cannot change or delete published posts.</p>
+    @* the action keeps the query string, which holds the request parameters *@
+    <form method="post" action="@(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString)">
+        @Html.AntiForgeryToken()
+        <button type="submit" name="approve" value="true">Approve</button>
+        <button type="submit" name="approve" value="false">Cancel</button>
+    </form>
+</body>
+</html>
