@@ -148,6 +148,7 @@ namespace RaccoonBlog.Web.Infrastructure
                 "SpamDigest" => LoadTemplate("SpamDigest.html"),
                 "SocialPostingFailure" => LoadTemplate("SocialPostingFailure.html"),
                 "PostScheduled" => LoadTemplate("PostScheduled.html"),
+                "PublishedPostChanged" => LoadTemplate("PublishedPostChanged.html"),
                 _ => "{{ subject }}"
             };
 

@@ -37,7 +37,7 @@ public class OAuthController : Controller
     [HttpGet(".well-known/oauth-protected-resource/{**path}")]
     public IActionResult ProtectedResourceMetadata() => Json(new
     {
-        resource = OAuthUrls.McpEndpoint,
+        resource = OAuthUrls.McpEndpoint(Request),
         authorization_servers = new[] { OAuthUrls.Issuer },
         scopes_supported = new[] { Scope },
         bearer_methods_supported = new[] { "header" }
@@ -188,7 +188,7 @@ public class OAuthController : Controller
             return RedirectToClient(input, "error", "unsupported_response_type");
         if (string.IsNullOrEmpty(input.CodeChallenge) || input.CodeChallengeMethod != "S256")
             return RedirectToClient(input, "error", "invalid_request");
-        if (!string.IsNullOrEmpty(input.Resource) && input.Resource.TrimEnd('/') != OAuthUrls.McpEndpoint)
+        if (!string.IsNullOrEmpty(input.Resource) && !OAuthUrls.IsMcpEndpoint(input.Resource))
             return RedirectToClient(input, "error", "invalid_target");
         return null;
     }

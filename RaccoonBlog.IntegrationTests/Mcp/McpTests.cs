@@ -75,24 +75,33 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
         });
     }
 
-    [Fact]
-    public async Task Discovery_StartsFromThe401_AndEndsAtTheEndpoints()
+    [Theory]
+    [InlineData("https://www.ayende.com")]
+    [InlineData("https://ayende.com")]
+    public async Task Discovery_StartsFromThe401_AndEndsAtTheEndpoints(string host)
     {
-        var client = CreateClient();
+        var client = CreateClient(host);
         var response = await client.PostAsJsonAsync("/blog/mcp", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Contains("resource_metadata=\"https://www.ayende.com/blog/.well-known/oauth-protected-resource\"", response.Headers.WwwAuthenticate.ToString());
+        Assert.Contains($"resource_metadata=\"{host}/blog/.well-known/oauth-protected-resource\"", response.Headers.WwwAuthenticate.ToString());
 
         foreach (var url in new[] { "/blog/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/blog/mcp" })
         {
             var resource = await GetJson(client, url);
-            Assert.Equal("https://www.ayende.com/blog/mcp", resource.GetProperty("resource").GetString());
-            Assert.Equal("https://www.ayende.com/blog", resource.GetProperty("authorization_servers")[0].GetString());
+            Assert.Equal($"{host}/blog/mcp", resource.GetProperty("resource").GetString());
+            Assert.Equal("https://ayende.com/blog", resource.GetProperty("authorization_servers")[0].GetString());
         }
 
         var server = await GetJson(client, "/.well-known/oauth-authorization-server/blog");
-        Assert.Equal("https://www.ayende.com/blog", server.GetProperty("issuer").GetString());
-        Assert.Equal("https://www.ayende.com/blog/oauth/token", server.GetProperty("token_endpoint").GetString());
+        Assert.Equal("https://ayende.com/blog", server.GetProperty("issuer").GetString());
+        Assert.Equal("https://ayende.com/blog/oauth/token", server.GetProperty("token_endpoint").GetString());
+    }
+
+    [Fact]
+    public async Task Discovery_IgnoresAForeignHost()
+    {
+        var resource = await GetJson(CreateClient("https://evil.example"), "/blog/.well-known/oauth-protected-resource");
+        Assert.Equal("https://ayende.com/blog/mcp", resource.GetProperty("resource").GetString());
     }
 
     [Fact]
@@ -104,12 +113,14 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await CreateClient().SendAsync(request)).StatusCode);
     }
 
-    [Fact]
-    public async Task FullFlow_IssuesTokens_ThatRotate()
+    [Theory]
+    [InlineData("https://www.ayende.com")]
+    [InlineData("https://ayende.com")]
+    public async Task FullFlow_IssuesTokens_ThatRotate(string connectorHost)
     {
         var client = CreateClient();
         var clientId = await Register(client);
-        var code = await Approve(client, clientId);
+        var code = await Approve(client, clientId, connectorHost);
 
         Assert.Equal("invalid_grant", (await Exchange(client, clientId, code, "wrong-verifier")).GetProperty("error").GetString());
         var tokens = await Exchange(client, clientId, code);
@@ -141,10 +152,10 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
     }
 
     [Fact]
-    public async Task GoogleLogin_MovesToTheCanonicalHost()
+    public async Task GoogleLogin_MovesFromWwwToTheMainHost()
     {
-        var response = await CreateClient().GetAsync("https://ayende.com/blog/admin/login/google?returnUrl=%2Fblog%2Fadmin");
-        Assert.Equal("https://www.ayende.com/blog/admin/login/google?returnUrl=%2Fblog%2Fadmin", response.Headers.Location.ToString());
+        var response = await CreateClient("https://www.ayende.com").GetAsync("/blog/admin/login/google?returnUrl=%2Fblog%2Fadmin");
+        Assert.Equal("https://ayende.com/blog/admin/login/google?returnUrl=%2Fblog%2Fadmin", response.Headers.Location.ToString());
     }
 
     [Fact]
@@ -209,7 +220,7 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
             Assert.Equal(html, stored.Body);
             Assert.False(stored.SkipAutoReschedule);
             Assert.Equal(stored.PublishAt, session.Load<PostComments>(stored.CommentsId).Post.PublishAt);
-            var email = Assert.Single(session.Advanced.LoadStartingWith<SendEmailCommand>("EmailCommands/post-scheduled-"), x => x.PostId == id);
+            var email = Assert.Single(session.Advanced.LoadStartingWith<SendEmailCommand>("EmailCommands/post-"), x => x.PostId == id);
             Assert.Equal(url, email.PostUrl);
         }
 
@@ -243,12 +254,69 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
     }
 
     [Fact]
-    public async Task PublishedPost_CannotBeEdited()
+    public async Task PublishedPost_CanBeEdited_AndSendsAnEmail_ButNotATweet()
     {
-        _factory.SetupData(session => session.Store(new Post { Id = "posts/900", Title = "Live", Body = "x", PublishAt = DateTimeOffset.Now.AddDays(-1), Tags = [] }));
+        SeedPublished("posts/900", "Live");
         var token = await GetToken();
-        Assert.Contains("already published", await CallError(token, "edit_post", new { post_id = "posts/900", title = "Changed" }));
+        await Call(token, "edit_post", new { post_id = "posts/900", title = "Changed" });
+
+        using var session = _factory.GetDocumentStore().OpenSession();
+        var post = session.Load<Post>("posts/900");
+        Assert.Equal("Changed", post.Title);
+        Assert.True(post.Social.DisableAutoPublish);
+        Assert.Single(session.Advanced.LoadStartingWith<SendEmailCommand>("EmailCommands/post-"), x => x.PostId == "posts/900" && x.Type == "PublishedPostChanged");
+
+        Assert.Contains("already published", await CallError(token, "edit_post", new { post_id = "posts/900", publish_at = DateTimeOffset.Now.AddDays(3) }));
         Assert.Contains("There is no post", await CallError(token, "edit_post", new { post_id = "users/1", title = "Changed" }));
+    }
+
+    [Fact]
+    public async Task Revisions_ListReadAndRestore()
+    {
+        SeedPublished("posts/901", "First");
+        SeedPublished("posts/902", "Other");
+        var token = await GetToken();
+        await Call(token, "edit_post", new { post_id = "posts/901", title = "Second", html = "two", tags = new[] { "b" } });
+        await Call(token, "edit_post", new { post_id = "posts/901", title = "Third" });
+        await Call(token, "edit_post", new { post_id = "posts/902", title = "Other changed" });
+
+        Assert.Equal(new[] { "Second", "First" }, (await RevisionsOf(token, "posts/901")).Select(x => x.GetProperty("title").GetString()));
+        var first = (await RevisionsOf(token, "posts/901")).Single(x => x.GetProperty("title").GetString() == "First").GetProperty("revisionId").GetString();
+        Assert.Equal("x", (await Call(token, "get_post", new { post_id = "posts/901", revision_id = first })).GetProperty("html").GetString());
+
+        await Call(token, "restore_revision", new { post_id = "posts/901", revision_id = first });
+        using (var session = _factory.GetDocumentStore().OpenSession())
+        {
+            var post = session.Load<Post>("posts/901");
+            Assert.Equal("First", post.Title);
+            Assert.Equal("x", post.Body);
+            Assert.Empty(post.Tags);
+        }
+
+        // the restore can be undone
+        var third = (await RevisionsOf(token, "posts/901")).Single(x => x.GetProperty("title").GetString() == "Third").GetProperty("revisionId").GetString();
+        await Call(token, "restore_revision", new { post_id = "posts/901", revision_id = third });
+        Assert.Equal("Third", (await Call(token, "get_post", new { post_id = "posts/901" })).GetProperty("post").GetProperty("title").GetString());
+
+        var other = (await RevisionsOf(token, "posts/902")).First().GetProperty("revisionId").GetString();
+        Assert.Contains("has no revision", await CallError(token, "restore_revision", new { post_id = "posts/901", revision_id = other }));
+    }
+
+    [Fact]
+    public async Task AdminEdit_StoresARevision()
+    {
+        SeedPublished("posts/903", "Before admin");
+        var client = CreateClient();
+        await SignIn(client, "/blog/");
+        var page = await client.GetStringAsync("/blog/admin/posts/edit/903");
+        var saved = await client.PostAsync("/blog/admin/posts/update", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Id"] = "903", ["Title"] = "After admin", ["Body"] = "y", ["ContentType"] = "Html", ["Tags"] = "a", ["AllowComments"] = "true",
+            ["CreatedAt"] = DateTimeOffset.Now.ToString("o"), ["PublishAt"] = DateTimeOffset.Now.AddDays(-1).ToString("o"),
+            ["__RequestVerificationToken"] = FormToken(page)
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Contains(await RevisionsOf(await GetToken(), "posts/903"), x => x.GetProperty("title").GetString() == "Before admin");
     }
 
     [Fact]
@@ -281,9 +349,22 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
         Assert.True(new User().SetPassword("secret").ValidatePassword("secret"));
     }
 
-    private HttpClient CreateClient() => _factory.CreateClient(new WebApplicationFactoryClientOptions
+    private void SeedPublished(string id, string title) => _factory.SetupData(session =>
     {
-        AllowAutoRedirect = false, BaseAddress = new Uri("https://www.ayende.com")
+        var commentsId = id + "/comments";
+        session.Store(new PostComments { Id = commentsId, Comments = [], Spam = [], Post = new PostComments.PostReference { Id = id } });
+        session.Store(new Post { Id = id, Title = title, Body = "x", AuthorId = "users/1", CommentsId = commentsId, PublishAt = DateTimeOffset.Now.AddDays(-1), Tags = [] });
+    });
+
+    private async Task<List<JsonElement>> RevisionsOf(string token, string id)
+    {
+        var result = await Call(token, "list_revisions", new { post_id = id });
+        return (result.ValueKind == JsonValueKind.Array ? result : result.GetProperty("result")).EnumerateArray().ToList();
+    }
+
+    private HttpClient CreateClient(string host = "https://ayende.com") => _factory.CreateClient(new WebApplicationFactoryClientOptions
+    {
+        AllowAutoRedirect = false, BaseAddress = new Uri(host)
     });
 
     // in Production the blog answers an empty 4xx with a redirect to its error page
@@ -303,11 +384,11 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("client_id").GetString();
     }
 
-    private static string AuthorizeUrl(string clientId, string redirectUri = Callback) => QueryHelpers.AddQueryString("/blog/oauth/authorize", new Dictionary<string, string>
+    private static string AuthorizeUrl(string clientId, string redirectUri = Callback, string connectorHost = "https://ayende.com") => QueryHelpers.AddQueryString("/blog/oauth/authorize", new Dictionary<string, string>
     {
         ["client_id"] = clientId, ["redirect_uri"] = redirectUri, ["response_type"] = "code", ["state"] = "a+b",
         ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier))),
-        ["code_challenge_method"] = "S256", ["resource"] = "https://www.ayende.com/blog/mcp", ["scope"] = "blog"
+        ["code_challenge_method"] = "S256", ["resource"] = connectorHost + "/blog/mcp", ["scope"] = "blog"
     });
 
     /// <summary>Goes to Google and back, and returns the response of the callback.</summary>
@@ -315,15 +396,15 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
     {
         var toGoogle = await client.GetAsync("/blog/admin/login/google?returnUrl=" + Uri.EscapeDataString(returnUrl));
         var query = QueryHelpers.ParseQuery(toGoogle.Headers.Location.Query);
-        Assert.Equal("https://www.ayende.com/blog/signin-google", query["redirect_uri"]);
+        Assert.Equal(new Uri(client.BaseAddress, "/blog/signin-google").ToString(), query["redirect_uri"]);
         return await client.GetAsync("/blog/signin-google?code=google-code&state=" + Uri.EscapeDataString(query["state"]));
     }
 
-    private static async Task<string> Approve(HttpClient client, string clientId)
+    private static async Task<string> Approve(HttpClient client, string clientId, string connectorHost = "https://ayende.com")
     {
-        var url = AuthorizeUrl(clientId);
+        var url = AuthorizeUrl(clientId, connectorHost: connectorHost);
         var toLogin = await client.GetAsync(url);
-        var returnUrl = QueryHelpers.ParseQuery(new Uri(new Uri("https://www.ayende.com"), toLogin.Headers.Location).Query)["returnUrl"];
+        var returnUrl = QueryHelpers.ParseQuery(new Uri(new Uri("https://ayende.com"), toLogin.Headers.Location).Query)["returnUrl"];
         var back = await SignIn(client, returnUrl);
         var page = await client.GetStringAsync(back.Headers.Location);
         Assert.Contains("claude.ai", page);

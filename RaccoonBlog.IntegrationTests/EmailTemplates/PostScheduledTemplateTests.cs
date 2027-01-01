@@ -17,10 +17,10 @@ public class PostScheduledTemplateTests
         var template = Template.Parse(reader.ReadToEnd());
         Assert.False(template.HasErrors, string.Join("; ", template.Messages));
 
-        var command = new SendEmailCommand { PostTitle = "A <b> title", PostUrl = "https://www.ayende.com/blog/1/a?key=k" };
+        var command = new SendEmailCommand { PostTitle = "A <b> title", PostUrl = "https://ayende.com/blog/1/a?key=k" };
         var html = template.Render(new { command.PostTitle, command.PostUrl, post_publish_at = "Monday", blog_name = "Blog" });
 
-        Assert.Contains("href=\"https://www.ayende.com/blog/1/a?key=k\"", html);
+        Assert.Contains("href=\"https://ayende.com/blog/1/a?key=k\"", html);
         Assert.Contains("A &lt;b&gt; title", html);
         Assert.Contains("Monday", html);
     }

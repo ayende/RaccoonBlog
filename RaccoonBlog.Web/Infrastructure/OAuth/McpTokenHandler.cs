@@ -54,7 +54,7 @@ public class McpTokenHandler : AuthenticationHandler<AuthenticationSchemeOptions
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         Response.StatusCode = StatusCodes.Status401Unauthorized;
-        Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{OAuthUrls.ProtectedResourceMetadata}\"";
+        Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{OAuthUrls.ProtectedResourceMetadata(Request)}\"";
         // a 401 without a body is replaced by the HTML error page (UseStatusCodePagesWithReExecute)
         return Response.WriteAsJsonAsync(new { error = "invalid_token" });
     }

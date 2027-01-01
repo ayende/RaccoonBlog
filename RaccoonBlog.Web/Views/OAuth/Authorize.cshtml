@@ -16,7 +16,7 @@
     <h1>Connect @ViewBag.ClientName?</h1>
     <p>You are signed in as <strong>@User.Identity.Name</strong>.</p>
     <p>After you approve, you go to <strong>@ViewBag.RedirectHost</strong>. Approve only if you started this connection there.</p>
-    <p>The client can schedule posts, read and edit scheduled posts, and upload images. It cannot change or delete published posts.</p>
+    <p>The client can schedule new posts, read and edit all posts, also the published ones, and upload images. It cannot delete posts.</p>
     @* the action keeps the query string, which holds the request parameters *@
     <form method="post" action="@(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString)">
         @Html.AntiForgeryToken()
