@@ -35,7 +35,7 @@ Escape `<`, `>` and `&` in code. When the post has code, end it with:
 ## Images
 
 - Write diagrams and charts as inline SVG.
-- For an image file, call `create_image_upload`. Use the returned image URL in the HTML. Upload with `curl -T <file> "<upload_url>"`. If the network blocks that, give the upload URL to the user, and wait until they say that the upload is done.
+- For an image file, call `create_image_upload_url`. Use the returned image URL in the HTML. Upload with `curl -T <file> "<upload_url>"`. If the network blocks that, tell the user to allow `ayende.com` in the network egress settings of Claude, and do not publish the post without the image.
 - `upload_image` is only for images of a few KB.
 
 ## Publish

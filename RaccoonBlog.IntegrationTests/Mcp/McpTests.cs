@@ -320,15 +320,14 @@ public class McpTests : IClassFixture<McpWebApplicationFactory>
     }
 
     [Fact]
-    public async Task Images_ByLinkOnce_AndInline()
+    public async Task Images_ByUrlOnce_AndInline()
     {
         var token = await GetToken();
         var client = CreateClient();
-        var upload = await Call(token, "create_image_upload", new { file_name = "My Plan.PNG" });
+        var upload = await Call(token, "create_image_upload_url", new { file_name = "My Plan.PNG" });
         var uploadUrl = new Uri(upload.GetProperty("uploadUrl").GetString()).PathAndQuery;
         var imageUrl = upload.GetProperty("imageUrl").GetString();
 
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(uploadUrl)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsync(uploadUrl, new ByteArrayContent("<html>"u8.ToArray()))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsync(uploadUrl, new ByteArrayContent(Png))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync(uploadUrl, new ByteArrayContent(Png))).StatusCode);

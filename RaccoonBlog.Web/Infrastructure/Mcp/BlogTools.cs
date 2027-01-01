@@ -180,11 +180,11 @@ public class BlogTools
             .ToList();
     }
 
-    [McpServerTool(Name = "create_image_upload", Title = "Get an image upload link", ReadOnly = false, Destructive = false, UseStructuredContent = true)]
-    [Description("Returns a one-time link, valid for one hour, to upload one PNG, JPEG, GIF or WebP image of up to 10 MB, and the URL that the image will have. " +
-                 "Upload with: curl -T <file> <upload_url>. Without network access, give upload_url to the user, who can open it and select the file. " +
+    [McpServerTool(Name = "create_image_upload_url", Title = "Create an image upload URL", ReadOnly = false, Destructive = false, UseStructuredContent = true)]
+    [Description("Returns a one-time URL, valid for one hour, to upload one PNG, JPEG, GIF or WebP image of up to 10 MB, and the URL that the image will have. " +
+                 "Upload with an HTTP PUT: curl -T <file> <upload_url>. It is not a page to open in a browser. " +
                  "Write diagrams as inline SVG in the post instead.")]
-    public ImageUploadInfo CreateImageUpload([Description("For example query-plan.png")] string file_name)
+    public ImageUploadInfo CreateImageUploadUrl([Description("For example query-plan.png")] string file_name)
     {
         RequireImageName(file_name);
         var upload = ImageUpload.Create(_session, file_name);
@@ -193,7 +193,7 @@ public class BlogTools
     }
 
     [McpServerTool(Name = "upload_image", Title = "Upload a small image", ReadOnly = false, Destructive = false)]
-    [Description("Uploads a small PNG, JPEG, GIF or WebP image, a few KB, and returns its URL. Use create_image_upload for anything larger.")]
+    [Description("Uploads a small PNG, JPEG, GIF or WebP image, a few KB, and returns its URL. Use create_image_upload_url for anything larger.")]
     public string UploadImage(
         [Description("For example icon.png")] string file_name,
         [Description("The image bytes, as base64")] string base64)

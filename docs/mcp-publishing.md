@@ -10,6 +10,7 @@
 4. The email of the blog user must be the same as the email of the Google account. Sign-in never creates a user.
 5. In Claude, add a custom connector with the URL `https://ayende.com/blog/mcp`. `https://www.ayende.com/blog/mcp` works as well.
 6. Zip the `skills/publish-blog-post` folder, and upload it to Claude as a skill.
+7. In the Claude settings, under Capabilities, allow network egress to `ayende.com`. Claude uploads images from its sandbox, which by default can connect only to package managers.
 
 The proxy must let HTML in the body of `/blog/mcp`, and images of up to 10 MB on `/blog/image-upload/`, through to the application.
 

@@ -8,8 +8,8 @@ using Raven.Client.Documents.Session;
 namespace RaccoonBlog.Web.Controllers;
 
 /// <summary>
-/// Receives the images for the create_image_upload MCP tool. The one-time token in the URL is the authorization,
-/// so that a script or a signed-out browser can upload.
+/// Receives the image bytes for the create_image_upload_url MCP tool, because an MCP tool call carries only text.
+/// The one-time token in the URL is the authorization: the client uploads with curl, and has no session here.
 /// </summary>
 [Route("image-upload/{token}")]
 public class ImageUploadController : Controller
@@ -25,29 +25,22 @@ public class ImageUploadController : Controller
         _mediaService = mediaService;
     }
 
-    [HttpGet]
-    public IActionResult Index(string token)
-    {
-        var upload = ImageUpload.Load(_session, token);
-        return upload == null ? NotFound("This link was used or has expired.") : View(upload);
-    }
-
     [HttpPut]
     [RequestSizeLimit(MaxImageSize)]
     public async Task<IActionResult> Upload(string token)
     {
         var upload = ImageUpload.Load(_session, token);
         if (upload == null)
-            return NotFound("This link was used or has expired.");
+            return NotFound("This URL was used or has expired.");
 
         using var stream = new MemoryStream();
         await Request.Body.CopyToAsync(stream);
 
         var contentType = ImageUpload.ContentTypeByContent(stream.ToArray());
         if (contentType == null || contentType != ImageUpload.ContentTypeByName(upload.FileName))
-            return BadRequest($"The file is not the {Path.GetExtension(upload.FileName)} image that this link is for.");
+            return BadRequest($"The file is not the {Path.GetExtension(upload.FileName)} image that this URL is for.");
 
-        // SaveImage saves the same session, so the link ends together with the upload
+        // SaveImage saves the same session, so the URL ends together with the upload
         _session.Delete(upload);
         _mediaService.SaveImage(stream, upload.FileName, contentType);
         return Ok($"/blog/Images/{upload.FileName}");
