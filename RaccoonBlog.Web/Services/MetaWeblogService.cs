@@ -93,6 +93,8 @@ public class MetaWeblogService : IMetaWeblogProvider
             if (postToEdit == null)
                 throw new MetaWeblogException("Post does not exists");
 
+            session.Advanced.Revisions.ForceRevisionCreationFor(postToEdit);
+
             if (string.IsNullOrEmpty(postToEdit.AuthorId))
                 postToEdit.AuthorId = user.Id;
             else

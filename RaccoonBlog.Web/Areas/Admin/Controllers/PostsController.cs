@@ -100,7 +100,11 @@ namespace RaccoonBlog.Web.Areas.Admin.Controllers
 			if (!ModelState.IsValid)
 				return View("Edit", input);
 
-			var post = RavenSession.Load<Post>("posts/" + input.Id) ?? new Post {CreatedAt = DateTimeOffset.Now};
+			var post = RavenSession.Load<Post>("posts/" + input.Id);
+			if (post != null)
+				RavenSession.Advanced.Revisions.ForceRevisionCreationFor(post);
+			else
+				post = new Post {CreatedAt = DateTimeOffset.Now};
 			input.MapPropertiesToInstance(post);
 
 			// Be able to record the user making the actual post
