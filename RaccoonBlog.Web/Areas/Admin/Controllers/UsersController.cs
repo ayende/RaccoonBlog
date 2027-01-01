@@ -87,7 +87,8 @@ namespace RaccoonBlog.Web.Areas.Admin.Controllers
 			if (user == null)
 				return NotFound("User does not exist.");
 
-			if (user.ValidatePassword(input.OldPassword) == false)
+			// a new user has no password yet, so there is nothing to compare with
+			if (user.HasPassword() && user.ValidatePassword(input.OldPassword) == false)
 			{
 				ModelState.AddModelError("OldPassword", "Old password did not match existing password");
 			}

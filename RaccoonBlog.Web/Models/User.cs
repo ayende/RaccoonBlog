@@ -45,10 +45,15 @@ namespace RaccoonBlog.Web.Models
 			}
 		}
 
+		public bool HasPassword()
+		{
+			return HashedPassword != null;
+		}
+
 		public bool ValidatePassword(string maybePwd)
 		{
 			if (HashedPassword == null)
-				return true;
+				return false;
 			return HashedPassword == GetHashedPassword(maybePwd);
 		}
 
